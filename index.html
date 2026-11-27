@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>감사 사은품행사 룰렛</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Canvas Confetti CDN (축하 폭죽 효과) -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <!-- Google Fonts: Noto Sans KR -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <script>
+    // 로컬 스토리지 기반 데이터베이스 연동 함수 (설정 키 없이 100% 즉시 작동)
+    window.saveWinnerToDB = function(menuName, isWin) {
+      try {
+        const history = JSON.parse(localStorage.getItem('roulette_history') || '[]');
+        const newRecord = {
+          id: Date.now().toString(),
+          menu: menuName,
+          isWin: isWin,
+          timestamp: new Date().toISOString(),
+          userId: 'user_' + Math.floor(Math.random() * 8999 + 1000)
+        };
+        history.unshift(newRecord); // 최신순 저장
+        localStorage.setItem('roulette_history', JSON.stringify(history));
+      } catch (e) {
+        console.error("Save error:", e);
+      }
+    };
+
+    // 실시간 당첨 목록 조회 함수
+    window.getWinnersList = function() {
+      try {
+        return JSON.parse(localStorage.getItem('roulette_history') || '[]');
+      } catch (e) {
+        return [];
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: manipulation;
+    }
+    @keyframes pointer-bounce {
+      0%, 100% { transform: translateX(-50%) translateY(0); }
+      50% { transform: translateX(-50%) translateY(-6px); }
+    }
+    .pointer-anim {
+      animation: pointer-bounce 1.2s infinite ease-in-out;
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.8) translateY(20px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop-in {
+      animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+    }
+    .roulette-shadow {
+      box-shadow: 0 15px 35px -5px rgba(0, 0, 0, 0.15), 0 0 0 10px #ffffff, 0 0 0 14px #F3F4F6;
+    }
+  </style>
+</head>
+
+<body class="bg-gradient-to-b from-amber-50 via-orange-50 to-amber-100 min-h-screen flex flex-col justify-between items-center p-4 text-gray-800 antialiased relative">
+
+  <!-- 관리자 당첨 현황 버튼 (기본 hidden 처리 - URL에 ?admin=true 가 있을 때만 표시) -->
+  <button id="adminToggleBtn" class="hidden absolute top-4 right-4 bg-white/80 backdrop-blur border border-amber-200 text-amber-800 text-xs font-bold px-3 py-1.5 rounded-full shadow-sm hover:bg-white flex items-center gap-1 z-30">
+    <span>👑</span> 당첨 현황 (DB)
+  </button>
+
+  <!-- 헤더 영역 -->
+  <header class="w-full max-w-md text-center pt-4 pb-2">
+    <div class="inline-flex items-center gap-2 bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-sm font-semibold mb-2 shadow-sm">
+      <span>☕</span> 🎁 감사 이벤트!
+    </div>
+    <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
+      감사 사은품행사 룰렛
+    </h1>
+    <p class="text-sm text-gray-600 mt-1">
+      과연 스타벅스 커피의 주인공은?!
+    </p>
+  </header>
+
+  <!-- 메인 룰렛 영역 -->
+  <main class="w-full max-w-md my-auto flex flex-col items-center justify-center relative py-4">
+    <!-- 룰렛 컨테이너 -->
+    <div class="relative w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] flex items-center justify-center">
+      
+      <!-- 상단 화살표 -->
+      <div class="absolute -top-4 left-1/2 -translate-x-1/2 z-20 pointer-anim filter drop-shadow-md">
+        <svg width="40" height="48" viewBox="0 0 40 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M20 48L37.3205 18H2.67949L20 48Z" fill="#DC2626"/>
+          <circle cx="20" cy="14" r="10" fill="#EF4444" stroke="#B91C1C" stroke-width="3"/>
+        </svg>
+      </div>
+
+      <!-- 캔버스 (룰렛 판) -->
+      <div class="w-full h-full rounded-full roulette-shadow overflow-hidden bg-white">
+        <canvas id="rouletteCanvas" class="w-full h-full cursor-pointer"></canvas>
+      </div>
+
+      <!-- 중앙 캡 -->
+      <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 sm:w-16 sm:h-16 bg-white rounded-full shadow-lg border-4 border-amber-400 flex items-center justify-center z-10">
+        <span class="text-xl sm:text-2xl">🎯</span>
+      </div>
+
+    </div>
+
+    <!-- 하단 텍스트 -->
+  <div id="quickResult" class="h-10 mt-6 text-center flex items-center justify-center">
+    <p class="text-sm sm:text-base font-semibold text-gray-500">
+      '룰렛 돌리기' 버튼을 눌러주세요!
+    </p>
+  </div>
+</main>
+
+<!-- 하단 컨트롤 버튼 -->
+<footer class="w-full max-w-md pb-6 pt-2 flex flex-col gap-3">
+  <button 
+    id="spinBtn" 
+    class="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-extrabold text-xl py-4 rounded-2xl shadow-lg active:scale-95 transition-all duration-200 flex items-center justify-center gap-2 border-b-4 border-orange-700">
+    <span>룰렛 돌리기</span>
+  </button>
+</footer>
+
+<!-- 결과 팝업 모달 -->
+<div id="resultModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+  <div class="bg-white w-full max-w-xs sm:max-w-sm rounded-3xl p-6 sm:p-8 text-center shadow-2xl border-4 border-amber-300 animate-pop-in relative">
+    
+    <div class="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4 border-4 border-amber-200 shadow-inner">
+      <span id="modalEmoji" class="text-4xl">☕</span>
+    </div>
+
+    <p class="text-lg font-bold text-orange-600 mb-1">🎉 룰렛 결과는?</p>
+    
+    <h2 id="modalMenuName" class="text-2xl sm:text-3xl font-black text-gray-900 my-3 tracking-tight">
+      메뉴 이름
+    </h2>
+
+    <p id="modalSubText" class="text-xs text-gray-500 mb-4">
+      맛있는 시간 보내세요! ✨
+    </p>
+
+    <!-- 닫기 버튼 -->
+    <button 
+      id="closeModalBtn" 
+      class="w-full bg-gradient-to-r from-orange-500 to-amber-500 text-white font-extrabold text-lg py-3 rounded-xl shadow-md transition-all active:scale-95">
+      확인
+    </button>
+  </div>
+</div>
+
+<!-- 관리자 당첨 현황 모달 -->
+  <div id="adminModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden flex justify-end">
+    <div class="bg-white w-full max-w-md h-full p-6 shadow-2xl flex flex-col justify-between animate-pop-in">
+      <div>
+        <div class="flex items-center justify-between pb-4 border-b border-gray-100 mb-4">
+          <h3 class="text-xl font-bold text-gray-900 flex items-center gap-2">
+            <span>👑</span> 실시간 당첨 현황
+          </h3>
+          <button id="closeAdminBtn" class="text-gray-400 hover:text-gray-600 text-2xl font-bold">&times;</button>
+        </div>
+        <p class="text-xs text-gray-500 mb-4">
+          룰렛 결과가 데이터베이스에 기록된 내역입니다.
+        </p>
+
+        <div id="winnerList" class="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+          <p class="text-xs text-center text-gray-400 py-8">기록을 불러오는 중...</p>
+        </div>
+      </div>
+
+      <div class="pt-4 border-t border-gray-100">
+        <button id="closeAdminBtn2" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-3 rounded-xl text-sm">
+          닫기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 6개 조각 교대 배치 (< > 기호 제거)
+    const menus = [
+      { name: "스타벅스 커피한잔", color: "#00704A", textColor: "#FFFFFF", emoji: "☕" },
+      { name: "다음기회에", color: "#E5E7EB", textColor: "#374151", emoji: "😭" },
+      { name: "스타벅스 커피한잔", color: "#00704A", textColor: "#FFFFFF", emoji: "☕" },
+      { name: "다음기회에", color: "#E5E7EB", textColor: "#374151", emoji: "😭" },
+      { name: "스타벅스 커피한잔", color: "#00704A", textColor: "#FFFFFF", emoji: "☕" },
+      { name: "다음기회에", color: "#E5E7EB", textColor: "#374151", emoji: "😭" }
+    ];
+
+    const totalSlices = menus.length;
+    const sliceAngle = (2 * Math.PI) / totalSlices;
+
+    const canvas = document.getElementById("rouletteCanvas");
+    const ctx = canvas.getContext("2d");
+    const spinBtn = document.getElementById("spinBtn");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+    const quickResult = document.getElementById("quickResult");
+    const resultModal = document.getElementById("resultModal");
+    const modalMenuName = document.getElementById("modalMenuName");
+    const modalEmoji = document.getElementById("modalEmoji");
+
+    let currentAngle = 0;
+    let isSpinning = false;
+    let animationFrameId = null;
+
+    function setupCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.scale(dpr, dpr);
+      
+      drawRoulette();
+    }
+
+    function drawRoulette() {
+      const width = canvas.getBoundingClientRect().width;
+      const height = canvas.getBoundingClientRect().height;
+      const centerX = width / 2;
+      const centerY = height / 2;
+      const radius = Math.min(centerX, centerY) - 2;
+
+      ctx.clearRect(0, 0, width, height);
+
+      for (let i = 0; i < totalSlices; i++) {
+        const item = menus[i];
+        const startAngle = currentAngle + i * sliceAngle;
+        const endAngle = startAngle + sliceAngle;
+
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+        ctx.closePath();
+        ctx.fillStyle = item.color;
+        ctx.fill();
+
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(centerX, centerY);
+        const textAngle = startAngle + sliceAngle / 2;
+        ctx.rotate(textAngle);
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = item.textColor;
+
+        const fontSize = width < 300 ? 14 : 17;
+        ctx.font = `900 ${fontSize}px 'Noto Sans KR', sans-serif`;
+
+        ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
+        ctx.shadowBlur = 3;
+        ctx.shadowOffsetX = 1;
+        ctx.shadowOffsetY = 1;
+
+        ctx.fillText(item.name, radius * 0.58, 0);
+
+        ctx.restore();
+      }
+    }
+
+    function spinRoulette() {
+      if (isSpinning) return;
+
+      isSpinning = true;
+      spinBtn.disabled = true;
+      spinBtn.classList.add("opacity-50", "cursor-not-allowed");
+      
+      quickResult.innerHTML = `<p class="text-base font-bold text-orange-600 animate-pulse">🎯 룰렛을 돌리는 중...</p>`;
+
+      // 무조건 스타벅스 커피한잔 인덱스 (0, 2, 4 중 무작위 선택)
+      const starbucksIndices = [0, 2, 4];
+      const targetIndex = starbucksIndices[Math.floor(Math.random() * starbucksIndices.length)];
+      const selectedMenu = menus[targetIndex];
+
+      const targetAngleOffset = -Math.PI / 2 - (targetIndex + 0.5) * sliceAngle;
+      const extraRounds = Math.floor(Math.random() * 3) + 5;
+      const totalRotationNeeded = (extraRounds * 2 * Math.PI);
+
+      const startAngle = currentAngle;
+      const normalizedCurrent = startAngle % (2 * Math.PI);
+      
+      let finalAngle = startAngle + totalRotationNeeded + (targetAngleOffset - normalizedCurrent);
+      
+      while (finalAngle - startAngle < totalRotationNeeded) {
+        finalAngle += 2 * Math.PI;
+      }
+
+      const duration = 4500;
+      const startTime = performance.now();
+
+      function easeOutCubic(t) {
+        return 1 - Math.pow(1 - t, 3);
+      }
+
+      function animate(currentTime) {
+        const elapsed = currentTime - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        const easeProgress = easeOutCubic(progress);
+
+        currentAngle = startAngle + (finalAngle - startAngle) * easeProgress;
+        drawRoulette();
+
+        if (progress < 1) {
+          animationFrameId = requestAnimationFrame(animate);
+        } else {
+          isSpinning = false;
+          spinBtn.disabled = false;
+          spinBtn.classList.remove("opacity-50", "cursor-not-allowed");
+          
+          showResult(selectedMenu);
+        }
+      }
+
+      animationFrameId = requestAnimationFrame(animate);
+    }
+
+    function showResult(menu) {
+      const isWin = true;
+      
+      quickResult.innerHTML = `
+        <div class="bg-emerald-100 border-emerald-300 border rounded-full px-4 py-1 inline-flex items-center gap-2">
+          <span class="text-xs text-gray-600 font-medium">당첨:</span>
+          <span class="text-base font-extrabold text-gray-900">${menu.name} ${menu.emoji}</span>
+        </div>
+      `;
+
+      modalMenuName.textContent = menu.name;
+      modalEmoji.textContent = menu.emoji;
+
+      const modalSubText = document.getElementById("modalSubText");
+      modalSubText.innerHTML = `🎉 <b>축하합니다!</b> 스타벅스 커피 당첨을 축하드립니다! ☕`;
+
+      resultModal.classList.remove("hidden");
+
+      if (typeof window.saveWinnerToDB === 'function') {
+        window.saveWinnerToDB(menu.name, isWin);
+      }
+
+      if (typeof confetti === 'function') {
+        confetti({
+          particleCount: 100,
+          spread: 80,
+          origin: { y: 0.6 }
+        });
+      }
+    }
+
+    function closeModal() {
+      resultModal.classList.add("hidden");
+    }
+
+    // 관리자 페이지 토글
+    const adminToggleBtn = document.getElementById("adminToggleBtn");
+    const adminModal = document.getElementById("adminModal");
+    const closeAdminBtn = document.getElementById("closeAdminBtn");
+    const closeAdminBtn2 = document.getElementById("closeAdminBtn2");
+    const winnerList = document.getElementById("winnerList");
+
+    function renderWinnerList() {
+      const list = window.getWinnersList();
+      if (!list || list.length === 0) {
+        winnerList.innerHTML = `<p class="text-xs text-center text-gray-400 py-8">아직 참여 기록이 없습니다.<br>룰렛을 돌리면 여기에 당첨 결과가 남아 보여집니다!</p>`;
+        return;
+      }
+      winnerList.innerHTML = list.map(item => {
+        const date = new Date(item.timestamp).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        return `
+          <div class="flex items-center justify-between p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+            <div>
+              <span class="font-extrabold text-emerald-700">${item.menu}</span>
+              <span class="text-[10px] text-gray-400 block mt-0.5">참여자 ID: ${item.userId}</span>
+            </div>
+            <span class="text-gray-400 font-mono text-[11px]">${date}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    adminToggleBtn.addEventListener("click", () => {
+      adminModal.classList.remove("hidden");
+      renderWinnerList();
+    });
+
+    function closeAdmin() {
+      adminModal.classList.add("hidden");
+    }
+
+    closeAdminBtn.addEventListener("click", closeAdmin);
+    closeAdminBtn2.addEventListener("click", closeAdmin);
+
+    // URL 파라미터에 ?admin=true 가 포함된 경우에만 당첨 현황 버튼 노출
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('admin') === 'true') {
+      adminToggleBtn.classList.remove("hidden");
+    }
+
+    spinBtn.addEventListener("click", spinRoulette);
+    closeModalBtn.addEventListener("click", closeModal);
+
+    resultModal.addEventListener("click", (e) => {
+      if (e.target === resultModal) {
+        closeModal();
+      }
+    });
+
+    window.addEventListener("resize", setupCanvas);
+
+    window.onload = () => {
+      setupCanvas();
+    };
+  </script>
+</body>
+</html>
